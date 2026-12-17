@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Słońce na kamerze</title>
+<meta name="claude:search" content="Widok AR w przeglądarce telefonu: na obrazie z kamery rysuje drogę słońca po niebie dla wybranego miejsca i dat. Korzysta z kompasu i żyroskopu, pokazuje godziny, horyzont i aktualne położenie słońca. Przypomina aplikacje typu Sun Seeker lub Sun Surveyor.">
+<style>
+:root{--sun:#ffb000;--ink:#fff;--glass:rgba(12,16,20,.72)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none}
+video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:var(--glass);cursor:pointer;font-weight:600}
+button.on{background:var(--sun);color:#1a1200;border-color:var(--sun)}
+input,select{min-height:44px;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.4);width:100%}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--sun)}
+label{display:grid;gap:3px;font-size:13px;color:#cfd6dc}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+#top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;gap:8px;align-items:center;justify-content:space-between;background:linear-gradient(#000a,#0000)}
+#read{font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000}
+#read small{display:block;font-weight:400;font-size:12px;color:#cfd6dc}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:8px 10px calc(env(safe-area-inset-bottom) + 10px);display:flex;flex-wrap:wrap;gap:6px;background:linear-gradient(#0000,#000b)}
+#panel{position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 66px);max-height:62vh;overflow:auto;background:var(--glass);backdrop-filter:blur(8px);border-radius:16px;padding:14px;display:none;gap:12px}
+#panel.open{display:grid}
+#panel .g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#panel p{margin:0;font-size:13px;color:#cfd6dc}
+#start{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#0b1014}
+#start>div{max-width:460px;display:grid;gap:14px}
+#start h1{font-size:34px;line-height:1.05;margin:0}
+#start p{margin:0;color:#cfd6dc}
+#start button.go{background:var(--sun);color:#1a1200;border:0;min-height:52px;font-size:18px}
+#msg{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 64px);text-align:center;font-size:14px;text-shadow:0 1px 3px #000;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+
+<div id="top">
+  <div id="read">—<small>kieruj telefon na niebo</small></div>
+  <button id="cal" title="Wyceluj środek ekranu w prawdziwe słońce i naciśnij">Kalibruj na słońce</button>
+</div>
+<div id="msg"></div>
+
+<div id="panel">
+  <label>Współrzędne (np. 51°32'52.4"N 15°31'19.7"E)<input id="coord" autocomplete="off"></label>
+  <button id="gps">Użyj mojej lokalizacji GPS</button>
+  <div class="g">
+    <label>Własna data<input type="date" id="cdate"></label>
+    <label>Godzina „teraz” (puste = bieżąca)<input type="time" id="ctime"></label>
+  </div>
+  <label>Pole widzenia kamery (dłuższa krawędź ekranu): <span id="fovv"></span>°<input type="range" id="fov" min="40" max="100" step="1"></label>
+  <label>Korekta kierunku (kompas): <span id="yawv"></span>°<input type="range" id="yaw" min="-60" max="60" step="0.5"></label>
+  <label>Deklinacja magnetyczna (Polska ok. +6°)<input type="number" id="decl" step="0.1"></label>
+  <p>Kompas w telefonie bywa niedokładny o kilka–kilkanaście stopni, zwłaszcza przy metalu i samochodzie. Najlepiej skalibrować: gdy słońce jest widoczne, wyceluj w nie krzyżyk i naciśnij „Kalibruj na słońce”. Bez słońca ustaw korektę tak, żeby znak N/E/S/W pasował do znanego kierunku, np. ulicy z mapy.</p>
+  <p>Kolory: niebieski 21 grudnia (słońce najniżej), zielony 21 marca, czerwony 21 czerwca, żółty dzisiaj lub wybrana data. Kropki to pełne godziny w czasie polskim.</p>
+</div>
+
+<div id="bar">
+  <button data-d="dec" class="on">21 gru</button>
+  <button data-d="mar" class="on">21 mar</button>
+  <button data-d="jun" class="on">21 cze</button>
+  <button data-d="now" class="on">Dziś</button>
+  <button id="snap">Zdjęcie</button>
+  <button id="set">Ustawienia</button>
+</div>
+
+<div id="start"><div>
+  <h1>Słońce na kamerze</h1>
+  <p>Strona pokaże na obrazie z kamery, którędy słońce przechodzi po niebie: zimą, w równonoc, latem i dziś. Działa w przeglądarce telefonu na stronie https. Poprosi o dostęp do kamery i czujników ruchu.</p>
+  <label>Współrzędne miejsca<input id="coord0" autocomplete="off"></label>
+  <p id="diag" style="color:#ffb000;font-weight:600"></p>
+  <button class="go" id="go">Start</button>
+  <p style="font-size:13px">Bez kamery lub czujników (np. na komputerze) przeciągaj palcem albo myszą, aby rozglądać się po niebie.</p>
+</div></div>
+
+<script>
+{
+const D=Math.PI/180, $=id=>document.getElementById(id), V=$('v'), C=$('c'), X=C.getContext('2d');
+const S={coord:`51°32'52.4"N 15°31'19.7"E`,fov:68,yaw:0,decl:6,show:{dec:1,mar:1,jun:1,now:1},cdate:'',ctime:''};
+try{Object.assign(S,JSON.parse(localStorage.getItem('slonce-ar-v1')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('slonce-ar-v1',JSON.stringify(S))}catch(e){}};
+let P=null, ori=null, manual={a:180,b:90}, sensor=false, ios=false;
+const pad=n=>String(n).padStart(2,'0'), fmt=m=>pad(Math.floor(m/60))+':'+pad(m%60);
+
+function parse(s){
+  s=s.trim(); const t=s.includes('°')?s.replace(/,/g,'.'):s;
+  const m=[...t.matchAll(/(\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*['′])?\s*(?:(\d+(?:\.\d+)?)\s*["″])?\s*([NSEW])/gi)];
+  if(m.length===2){const v=x=>(+x[1]+(+x[2]||0)/60+(+x[3]||0)/3600)*(/[SW]/i.test(x[4])?-1:1);let a=v(m[0]),b=v(m[1]);if(/[EW]/i.test(m[0][4]))[a,b]=[b,a];return {lat:a,lon:b}}
+  const n=t.match(/-?\d+(?:\.\d+)?/g); if(n&&n.length===2)return {lat:+n[0],lon:+n[1]}; return null;
+}
+function sun(ms,lat,lon){
+  const n=ms/864e5+2440587.5-2451545, L=(280.46+0.9856474*n)%360, g=((357.528+0.9856003*n)%360)*D;
+  const lam=(L+1.915*Math.sin(g)+0.02*Math.sin(2*g))*D, eps=(23.439-4e-7*n)*D;
+  const ra=Math.atan2(Math.cos(eps)*Math.sin(lam),Math.cos(lam)), dec=Math.asin(Math.sin(eps)*Math.sin(lam));
+  const ha=((280.46061837+360.98564736629*n)%360+lon)*D-ra, la=lat*D;
+  const alt=Math.asin(Math.sin(la)*Math.sin(dec)+Math.cos(la)*Math.cos(dec)*Math.cos(ha));
+  const az=Math.atan2(-Math.sin(ha),Math.tan(dec)*Math.cos(la)-Math.sin(la)*Math.cos(ha));
+  return {alt:alt/D,az:((az/D)+360)%360};
+}
+const lastSun=(y,m)=>{const d=new Date(Date.UTC(y,m+1,0));return d.getUTCDate()-d.getUTCDay()};
+function toUTC(ds,min){const [y,m,d]=ds.split('-').map(Number),b=Date.UTC(y,m-1,d)+min*6e4,a1=Date.UTC(y,2,lastSun(y,2),1),a2=Date.UTC(y,9,lastSun(y,9),1),w=b-36e5;return (w>=a1&&w<a2)?b-72e5:w}
+const today=()=>{const n=new Date();return n.getFullYear()+'-'+pad(n.getMonth()+1)+'-'+pad(n.getDate())};
+
+let paths={};
+function build(){
+  const p=parse(S.coord); if(!p){$('msg').textContent='Nie rozpoznaję współrzędnych — popraw je w Ustawieniach.';return} P=p;
+  const y=new Date().getFullYear(), dn=S.cdate||today();
+  const defs={dec:[y+'-12-21','#4d9bff'],mar:[y+'-03-21','#47d16c'],jun:[y+'-06-21','#ff5a5a'],now:[dn,'#ffd43b']};
+  paths={};
+  for(const k in defs){const [ds,col]=defs[k],pts=[];
+    for(let m=0;m<1440;m+=2){const s=sun(toUTC(ds,m),P.lat,P.lon);if(s.alt>-2)pts.push({m,...s})}
+    paths[k]={ds,col,pts}}
+  $('msg').textContent='';
+}
+function nowSun(){
+  const ds=S.cdate||today(); let m;
+  if(S.ctime){const [h,mi]=S.ctime.split(':').map(Number);m=h*60+mi}else{const n=new Date();if(ds!==today())m=720;else m=n.getHours()*60+n.getMinutes()}
+  return {...sun(toUTC(ds,m),P.lat,P.lon),m};
+}
+
+// orientation → rotation matrix (device → ENU, alpha measured from magnetic north)
+function matrix(a,b,g){
+  a*=D;b*=D;g*=D;const cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
+  return [[cA*cG-sA*sB*sG,-cB*sA,cA*sG+cG*sA*sB],[cG*sA+cA*sB*sG,cA*cB,sA*sG-cA*cG*sB],[-cB*sG,sB,cB*cG]];
+}
+function getR(){
+  if(sensor&&ori) return matrix(ori.a+S.yaw,ori.b,ori.g);
+  return matrix(-manual.a+S.yaw,manual.b,0);
+}
+const scrAngle=()=>((screen.orientation&&screen.orientation.angle)||window.orientation||0)*D;
+function enu(az,alt){const t=(az-S.decl)*D,h=alt*D;return [Math.cos(h)*Math.sin(t),Math.cos(h)*Math.cos(t),Math.sin(h)]}
+function project(R,v,W,H,f){
+  const dx=R[0][0]*v[0]+R[1][0]*v[1]+R[2][0]*v[2], dy=R[0][1]*v[0]+R[1][1]*v[1]+R[2][1]*v[2], dz=R[0][2]*v[0]+R[1][2]*v[1]+R[2][2]*v[2];
+  const fw=-dz; if(fw<0.05) return null;
+  const a=scrAngle(), r=dx*Math.cos(a)-dy*Math.sin(a), u=dx*Math.sin(a)+dy*Math.cos(a);
+  return [W/2+f*r/fw, H/2-f*u/fw];
+}
+function camDir(R){
+  const a=scrAngle(); // forward = device -z
+  const f=[-R[0][2],-R[1][2],-R[2][2]];
+  const az=(Math.atan2(f[0],f[1])/D+S.decl+360)%360, alt=Math.asin(Math.max(-1,Math.min(1,f[2])))/D; return {az,alt};
+}
+
+function draw(){
+  const dpr=Math.min(devicePixelRatio||1,2), W=innerWidth, H=innerHeight;
+  if(C.width!==W*dpr||C.height!==H*dpr){C.width=W*dpr;C.height=H*dpr}
+  X.setTransform(dpr,0,0,dpr,0,0);X.clearRect(0,0,W,H);
+  if(!P){requestAnimationFrame(draw);return}
+  const R=getR(), f=(Math.max(W,H)/2)/Math.tan(S.fov/2*D);
+  const line=(pts,col,w,dash)=>{X.strokeStyle=col;X.lineWidth=w;X.setLineDash(dash||[]);X.beginPath();let on=false,prev=null;
+    for(const p of pts){if(p&&prev&&Math.hypot(p[0]-prev[0],p[1]-prev[1])<W){X.lineTo(p[0],p[1])}else if(p){X.moveTo(p[0],p[1])}prev=p}X.stroke();X.setLineDash([])};
+  const txt=(s,x,y,col,size,al)=>{X.font=`600 ${size||13}px system-ui,sans-serif`;X.textAlign=al||'center';X.lineWidth=3;X.strokeStyle='rgba(0,0,0,.75)';X.strokeText(s,x,y);X.fillStyle=col;X.fillText(s,x,y)};
+  // horizon + compass
+  const hz=[];for(let a=0;a<=360;a+=1)hz.push(project(R,enu(a,0),W,H,f));
+  line(hz,'rgba(255,255,255,.85)',1.5,[6,6]);
+  for(let a=0;a<360;a+=15){const p=project(R,enu(a,0),W,H,f);if(!p)continue;const big=a%45===0;
+    X.strokeStyle='#fff';X.lineWidth=big?2:1;X.beginPath();X.moveTo(p[0],p[1]-(big?10:5));X.lineTo(p[0],p[1]+(big?10:5));X.stroke();
+    if(big)txt(({0:'N',45:'NE',90:'E',135:'SE',180:'S',225:'SW',270:'W',315:'NW'})[a]+' '+a+'°',p[0],p[1]+26,'#fff',14)}
+  for(const e of [10,20,30,40,50,60]){const pp=[];for(let a=0;a<=360;a+=3)pp.push(project(R,enu(a,e),W,H,f));line(pp,'rgba(255,255,255,.18)',1)}
+  // sun paths
+  for(const k of ['jun','mar','dec','now']){if(!S.show[k]||!paths[k])continue;const pt=paths[k];
+    line(pt.pts.map(s=>s.alt>=0?project(R,enu(s.az,s.alt),W,H,f):null),pt.col,k==='now'?3:3.5);
+    for(const s of pt.pts)if(s.m%60===0&&s.alt>=0){const p=project(R,enu(s.az,s.alt),W,H,f);if(!p)continue;
+      X.fillStyle=pt.col;X.beginPath();X.arc(p[0],p[1],5,0,7);X.fill();X.strokeStyle='#000a';X.lineWidth=1.5;X.stroke();txt(s.m/60+':00',p[0],k==='now'?p[1]+20:p[1]-10,k==='now'?'#ffd43b':'#fff',12)}
+    const top=pt.pts.reduce((a,b)=>b.alt>a.alt?b:a),pp=project(R,enu(top.az,top.alt),W,H,f);
+    if(pp)txt(({dec:'21 gru',mar:'21 mar',jun:'21 cze',now:S.cdate?pt.ds.slice(8)+'.'+pt.ds.slice(5,7):'dziś'})[k]+' · '+top.alt.toFixed(0)+'°',pp[0],pp[1]-(k==='now'?46:26),pt.col,15)}
+  // current sun
+  const ns=nowSun();
+  if(S.show.now&&ns.alt>-1){const p=project(R,enu(ns.az,ns.alt),W,H,f);if(p){X.fillStyle='rgba(255,212,59,.35)';X.beginPath();X.arc(p[0],p[1],26,0,7);X.fill();X.fillStyle='#ffd43b';X.beginPath();X.arc(p[0],p[1],13,0,7);X.fill();txt('słońce '+fmt(ns.m),p[0],p[1]+40,'#ffd43b',14)}}
+  // crosshair
+  X.strokeStyle='rgba(255,255,255,.9)';X.lineWidth=1.5;X.beginPath();X.moveTo(W/2-14,H/2);X.lineTo(W/2+14,H/2);X.moveTo(W/2,H/2-14);X.lineTo(W/2,H/2+14);X.stroke();
+  const cd=camDir(R);
+  $('read').innerHTML=`${Math.round(cd.az)}° · ${cd.alt.toFixed(0)}° nad horyzontem<small>${sensor?(relative?'czujniki aktywne, bez kompasu':'kompas aktywny'):'tryb ręczny: przeciągaj, aby się rozglądać'} · słońce teraz: ${ns.alt>0?Math.round(ns.az)+'°, '+ns.alt.toFixed(0)+'°':'pod horyzontem'}</small>`;
+  requestAnimationFrame(draw);
+}
+
+// sensors
+let relative=false;
+function onOri(e){
+  if(e.beta==null)return;
+  if(e.webkitCompassHeading!=null&&e.webkitCompassHeading>=0){ori={a:360-e.webkitCompassHeading,b:e.beta,g:e.gamma};sensor=true;relative=false;return}
+  if(e.alpha==null)return;
+  ori={a:e.alpha,b:e.beta,g:e.gamma};sensor=true;relative=!(e.absolute||e.type==='deviceorientationabsolute');
+}
+function startSensors(){
+  const listen=()=>{if('ondeviceorientationabsolute' in window)addEventListener('deviceorientationabsolute',onOri);addEventListener('deviceorientation',onOri)};
+  if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+    return DeviceOrientationEvent.requestPermission().then(r=>{if(r==='granted')listen();else note('Brak zgody na czujniki ruchu. Zamknij kartę, otwórz stronę ponownie i zezwól na „Ruch i orientację”.')}).catch(e=>note('iPhone nie dał dostępu do czujników ('+(e&&e.name||'błąd')+'). Strona musi być otwarta w Safari z adresu https.'));
+  }
+  listen();return Promise.resolve();
+}
+function startCam(){
+  if(!isSecureContext){note('Kamera i czujniki działają tylko na stronie https. Ten plik jest otwarty lokalnie — wrzuć go na hosting.');return Promise.resolve()}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){note('Ta przeglądarka nie daje dostępu do kamery. Otwórz link w Safari (nie w podglądzie z innej aplikacji).');return Promise.resolve()}
+  return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}).then(st=>{V.srcObject=st;return V.play().catch(()=>{})})
+    .catch(e=>note(e&&e.name==='NotAllowedError'?'Odmówiono dostępu do kamery. iPhone: Ustawienia → Safari → Kamera → Zezwalaj, potem odśwież stronę.':'Nie udało się włączyć kamery ('+(e&&e.name||'błąd')+').'));
+}
+const notes=[];function note(t){notes.push(t);$('msg').textContent=notes.join(' ')}
+
+// manual look
+let drag=null;
+C.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,manual.a,manual.b];$('panel').classList.remove('open')});
+addEventListener('pointermove',e=>{if(!drag||sensor)return;const k=S.fov/Math.max(innerWidth,innerHeight);manual.a=(drag[2]-(e.clientX-drag[0])*k+360)%360;manual.b=Math.max(0,Math.min(180,drag[3]+(e.clientY-drag[1])*k))});
+addEventListener('pointerup',()=>drag=null);
+
+// UI
+const sync=()=>{$('coord').value=S.coord;$('fov').value=S.fov;$('fovv').textContent=S.fov;$('yaw').value=S.yaw;$('yawv').textContent=S.yaw;$('decl').value=S.decl;$('cdate').value=S.cdate;$('ctime').value=S.ctime;
+  document.querySelectorAll('#bar [data-d]').forEach(b=>b.classList.toggle('on',!!S.show[b.dataset.d]))};
+$('coord0').value=S.coord;
+$('go').addEventListener('click',()=>{const pS=startSensors(), pC=startCam();
+  S.coord=$('coord0').value||S.coord;save();$('start').remove();build();sync();
+  Promise.all([pS,pC]).then(()=>setTimeout(()=>{if(!sensor)note('Telefon nie przesyła danych z czujników ruchu — przeciągaj palcem, aby się rozglądać.');else if(relative)note('Brak kompasu: linie obracają się z telefonem, ale kierunek trzeba skalibrować (przycisk u góry lub suwak w Ustawieniach).')},2500))});
+{const d=[];if(!isSecureContext)d.push('Strona jest otwarta lokalnie (nie przez https) — kamera i czujniki nie zadziałają. Wrzuć plik na hosting i otwórz link w Safari lub Chrome.');
+ else if(!navigator.mediaDevices)d.push('Ta przeglądarka nie daje dostępu do kamery. Otwórz link w Safari lub Chrome.');$('diag').textContent=d.join(' ')}
+$('bar').addEventListener('click',e=>{const d=e.target.dataset.d;if(d){S.show[d]=S.show[d]?0:1;save();sync()}});
+$('set').addEventListener('click',()=>$('panel').classList.toggle('open'));
+$('coord').addEventListener('change',e=>{S.coord=e.target.value;save();build()});
+$('fov').addEventListener('input',e=>{S.fov=+e.target.value;$('fovv').textContent=S.fov;save()});
+$('yaw').addEventListener('input',e=>{S.yaw=+e.target.value;$('yawv').textContent=S.yaw;save()});
+$('decl').addEventListener('change',e=>{const v=parseFloat(e.target.value);if(!isNaN(v)){S.decl=v;save()}});
+$('cdate').addEventListener('change',e=>{S.cdate=e.target.value;save();build()});
+$('ctime').addEventListener('change',e=>{S.ctime=e.target.value;save()});
+$('gps').addEventListener('click',()=>{if(!navigator.geolocation){$('msg').textContent='GPS niedostępny.';return}
+  navigator.geolocation.getCurrentPosition(p=>{S.coord=p.coords.latitude.toFixed(6)+', '+p.coords.longitude.toFixed(6);save();sync();build();$('msg').textContent='Ustawiono lokalizację z GPS (±'+Math.round(p.coords.accuracy)+' m).';setTimeout(()=>$('msg').textContent='',3000)},
+  ()=>{$('msg').textContent='Nie udało się pobrać lokalizacji.'},{enableHighAccuracy:true,timeout:15000})});
+$('cal').addEventListener('click',()=>{if(!P)return;const ns=nowSun();if(ns.alt<=0){$('msg').textContent='Słońce jest teraz pod horyzontem — ustaw korektę ręcznie w Ustawieniach.';return}
+  const cd=camDir(getR());let d=((ns.az-cd.az+540)%360)-180;S.yaw=Math.round((S.yaw-d)*2)/2;if(Math.abs(S.yaw)>60)S.yaw=Math.sign(S.yaw)*60;save();sync();
+  $('msg').textContent='Skalibrowano (korekta '+S.yaw+'°).';setTimeout(()=>$('msg').textContent='',3000)});
+$('snap').addEventListener('click',()=>{
+  const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2),o=document.createElement('canvas');o.width=W*dpr;o.height=H*dpr;const g=o.getContext('2d');
+  if(V.videoWidth){const s=Math.max(o.width/V.videoWidth,o.height/V.videoHeight),w=V.videoWidth*s,h=V.videoHeight*s;g.drawImage(V,(o.width-w)/2,(o.height-h)/2,w,h)}else{g.fillStyle='#000';g.fillRect(0,0,o.width,o.height)}
+  g.drawImage(C,0,0);
+  o.toBlob(async b=>{const name='slonce-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.jpg';
+    try{const file=new File([b],name,{type:'image/jpeg'});if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}}catch(e){}
+    const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove()},'image/jpeg',0.9)});
+sync();requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
