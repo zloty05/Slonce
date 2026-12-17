@@ -40,7 +40,7 @@ label{display:grid;gap:3px;font-size:13px;color:#cfd6dc}
 
 <div id="top">
   <div id="read">—<small>kieruj telefon na niebo</small></div>
-  <button id="cal" title="Wyceluj środek ekranu w prawdziwe słońce i naciśnij">Kalibruj na słońce</button>
+  <button id="cal">Kalibruj: dotknij słońca</button>
 </div>
 <div id="msg"></div>
 
@@ -52,9 +52,9 @@ label{display:grid;gap:3px;font-size:13px;color:#cfd6dc}
     <label>Godzina „teraz” (puste = bieżąca)<input type="time" id="ctime"></label>
   </div>
   <label>Pole widzenia kamery (dłuższa krawędź ekranu): <span id="fovv"></span>°<input type="range" id="fov" min="40" max="100" step="1"></label>
-  <label>Korekta kierunku (kompas): <span id="yawv"></span>°<input type="range" id="yaw" min="-60" max="60" step="0.5"></label>
+  <label>Korekta kierunku (kompas): <span id="yawv"></span>°<input type="range" id="yaw" min="-180" max="180" step="0.5"></label>
   <label>Deklinacja magnetyczna (Polska ok. +6°)<input type="number" id="decl" step="0.1"></label>
-  <p>Kompas w telefonie bywa niedokładny o kilka–kilkanaście stopni, zwłaszcza przy metalu i samochodzie. Najlepiej skalibrować: gdy słońce jest widoczne, wyceluj w nie krzyżyk i naciśnij „Kalibruj na słońce”. Bez słońca ustaw korektę tak, żeby znak N/E/S/W pasował do znanego kierunku, np. ulicy z mapy.</p>
+  <p>Kompas w telefonie bywa niedokładny o kilka–kilkanaście stopni, zwłaszcza przy metalu i samochodzie. Najlepiej skalibrować: gdy słońce jest widoczne, naciśnij „Kalibruj: dotknij słońca” i dotknij słońca na ekranie. Kalibruj na zewnątrz, z dala od metalowych ram okien, aut i ogrodzeń, bo zakłócają kompas. Bez słońca ustaw korektę tak, żeby znak N/E/S/W pasował do znanego kierunku, np. ulicy z mapy.</p>
   <p>Kolory: niebieski 21 grudnia (słońce najniżej), zielony 21 marca, czerwony 21 czerwca, żółty dzisiaj lub wybrana data. Kropki to pełne godziny w czasie polskim.</p>
 </div>
 
@@ -127,7 +127,7 @@ function matrix(a,b,g){
   return [[cA*cG-sA*sB*sG,-cB*sA,cA*sG+cG*sA*sB],[cG*sA+cA*sB*sG,cA*cB,sA*sG-cA*cG*sB],[-cB*sG,sB,cB*cG]];
 }
 function getR(){
-  if(sensor&&ori) return matrix(ori.a+S.yaw,ori.b,ori.g);
+  if(sensor&&ori) return matrix(ori.a-off+S.yaw,ori.b,ori.g);
   return matrix(-manual.a+S.yaw,manual.b,0);
 }
 const scrAngle=()=>((screen.orientation&&screen.orientation.angle)||window.orientation||0)*D;
@@ -169,21 +169,31 @@ function draw(){
     if(pp)txt(({dec:'21 gru',mar:'21 mar',jun:'21 cze',now:S.cdate?pt.ds.slice(8)+'.'+pt.ds.slice(5,7):'dziś'})[k]+' · '+top.alt.toFixed(0)+'°',pp[0],pp[1]-(k==='now'?46:26),pt.col,15)}
   // current sun
   const ns=nowSun();
-  if(S.show.now&&ns.alt>-1){const p=project(R,enu(ns.az,ns.alt),W,H,f);if(p){X.fillStyle='rgba(255,212,59,.35)';X.beginPath();X.arc(p[0],p[1],26,0,7);X.fill();X.fillStyle='#ffd43b';X.beginPath();X.arc(p[0],p[1],13,0,7);X.fill();txt('słońce '+fmt(ns.m),p[0],p[1]+40,'#ffd43b',14)}}
+  if(ns.alt>-1){const p=project(R,enu(ns.az,ns.alt),W,H,f);if(p){X.fillStyle='rgba(255,212,59,.35)';X.beginPath();X.arc(p[0],p[1],26,0,7);X.fill();X.fillStyle='#ffd43b';X.beginPath();X.arc(p[0],p[1],13,0,7);X.fill();txt('słońce '+fmt(ns.m),p[0],p[1]+40,'#ffd43b',14)}}
   // crosshair
   X.strokeStyle='rgba(255,255,255,.9)';X.lineWidth=1.5;X.beginPath();X.moveTo(W/2-14,H/2);X.lineTo(W/2+14,H/2);X.moveTo(W/2,H/2-14);X.lineTo(W/2,H/2+14);X.stroke();
   const cd=camDir(R);
-  $('read').innerHTML=`${Math.round(cd.az)}° · ${cd.alt.toFixed(0)}° nad horyzontem<small>${sensor?(relative?'czujniki aktywne, bez kompasu':'kompas aktywny'):'tryb ręczny: przeciągaj, aby się rozglądać'} · słońce teraz: ${ns.alt>0?Math.round(ns.az)+'°, '+ns.alt.toFixed(0)+'°':'pod horyzontem'}</small>`;
+  $('read').innerHTML=`${Math.round(cd.az)}° · ${cd.alt.toFixed(0)}° nad horyzontem<small>${sensor?(relative?'czujniki aktywne, bez kompasu':'kompas aktywny'+(acc!=null&&acc>=0?' ±'+Math.round(acc)+'°':'')):'tryb ręczny: przeciągaj, aby się rozglądać'} · słońce teraz: ${ns.alt>0?Math.round(ns.az)+'°, '+ns.alt.toFixed(0)+'°':'pod horyzontem'}</small>`;
   requestAnimationFrame(draw);
 }
 
 // sensors
 let relative=false;
+let off=0, offInit=false, acc=null;
 function onOri(e){
-  if(e.beta==null)return;
-  if(e.webkitCompassHeading!=null&&e.webkitCompassHeading>=0){ori={a:360-e.webkitCompassHeading,b:e.beta,g:e.gamma};sensor=true;relative=false;return}
-  if(e.alpha==null)return;
-  ori={a:e.alpha,b:e.beta,g:e.gamma};sensor=true;relative=!(e.absolute||e.type==='deviceorientationabsolute');
+  if(e.beta==null||e.alpha==null)return;
+  const hd=(e.webkitCompassHeading!=null&&e.webkitCompassHeading>=0)?e.webkitCompassHeading:null;
+  ori={a:e.alpha,b:e.beta,g:e.gamma};sensor=true;
+  if(hd!=null){
+    // iOS: orientacja z żyroskopu (płynna), kompas tylko do powolnej korekty kierunku
+    relative=false;acc=e.webkitCompassAccuracy;
+    const R=matrix(e.alpha,e.beta,e.gamma), cam=[-R[0][2],-R[1][2]], top=[R[0][1],R[1][1]];
+    const v=Math.hypot(cam[0],cam[1])>0.7?cam:top; if(Math.hypot(v[0],v[1])<0.3)return;
+    const azRel=Math.atan2(v[0],v[1])/D, target=((hd-azRel)%360+360)%360;
+    if(!offInit){off=target;offInit=true}else{const d=((target-off+540)%360)-180;off=(off+d*0.03+360)%360}
+    return;
+  }
+  off=0;relative=!(e.absolute||e.type==='deviceorientationabsolute');
 }
 function startSensors(){
   const listen=()=>{if('ondeviceorientationabsolute' in window)addEventListener('deviceorientationabsolute',onOri);addEventListener('deviceorientation',onOri)};
@@ -202,7 +212,7 @@ const notes=[];function note(t){notes.push(t);$('msg').textContent=notes.join(' 
 
 // manual look
 let drag=null;
-C.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,manual.a,manual.b];$('panel').classList.remove('open')});
+C.addEventListener('pointerdown',e=>{if(calMode){calibrate(e.clientX,e.clientY);return}drag=[e.clientX,e.clientY,manual.a,manual.b];$('panel').classList.remove('open')});
 addEventListener('pointermove',e=>{if(!drag||sensor)return;const k=S.fov/Math.max(innerWidth,innerHeight);manual.a=(drag[2]-(e.clientX-drag[0])*k+360)%360;manual.b=Math.max(0,Math.min(180,drag[3]+(e.clientY-drag[1])*k))});
 addEventListener('pointerup',()=>drag=null);
 
@@ -226,9 +236,19 @@ $('ctime').addEventListener('change',e=>{S.ctime=e.target.value;save()});
 $('gps').addEventListener('click',()=>{if(!navigator.geolocation){$('msg').textContent='GPS niedostępny.';return}
   navigator.geolocation.getCurrentPosition(p=>{S.coord=p.coords.latitude.toFixed(6)+', '+p.coords.longitude.toFixed(6);save();sync();build();$('msg').textContent='Ustawiono lokalizację z GPS (±'+Math.round(p.coords.accuracy)+' m).';setTimeout(()=>$('msg').textContent='',3000)},
   ()=>{$('msg').textContent='Nie udało się pobrać lokalizacji.'},{enableHighAccuracy:true,timeout:15000})});
-$('cal').addEventListener('click',()=>{if(!P)return;const ns=nowSun();if(ns.alt<=0){$('msg').textContent='Słońce jest teraz pod horyzontem — ustaw korektę ręcznie w Ustawieniach.';return}
-  const cd=camDir(getR());let d=((ns.az-cd.az+540)%360)-180;S.yaw=Math.round((S.yaw-d)*2)/2;if(Math.abs(S.yaw)>60)S.yaw=Math.sign(S.yaw)*60;save();sync();
-  $('msg').textContent='Skalibrowano (korekta '+S.yaw+'°).';setTimeout(()=>$('msg').textContent='',3000)});
+let calMode=false;
+$('cal').addEventListener('click',()=>{calMode=!calMode;$('cal').classList.toggle('on',calMode);
+  $('msg').textContent=calMode?'Dotknij środka prawdziwego słońca na ekranie.':'';});
+function calibrate(tx,ty){
+  calMode=false;$('cal').classList.remove('on');if(!P)return;const ns=nowSun();
+  if(ns.alt<=0){$('msg').textContent='Słońce jest teraz pod horyzontem — ustaw korektę ręcznie w Ustawieniach.';return}
+  const W=innerWidth,H=innerHeight,f=(Math.max(W,H)/2)/Math.tan(S.fov/2*D),err=()=>{const p=project(getR(),enu(ns.az,ns.alt),W,H,f);return p?p[0]-tx:null};
+  let best=null;for(let y=-180;y<180;y+=2){S.yaw=y;const e=err();if(e!=null&&(best==null||Math.abs(e)<Math.abs(best[1])))best=[y,e]}
+  if(!best){$('msg').textContent='Nie udało się skalibrować — wyceluj telefon bliżej słońca.';return}
+  S.yaw=best[0];for(let it=0;it<20;it++){const e0=err();if(e0==null||Math.abs(e0)<0.5)break;S.yaw+=0.1;const e1=err();S.yaw-=0.1;if(e1==null||e1===e0)break;S.yaw-=e0/((e1-e0)/0.1)}
+  S.yaw=Math.round(((S.yaw+540)%360-180)*10)/10;save();sync();
+  $('msg').textContent='Skalibrowano na słońce (korekta '+S.yaw+'°). Linie powinny teraz trafiać w słońce.';setTimeout(()=>$('msg').textContent='',4000);
+}
 $('snap').addEventListener('click',()=>{
   const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2),o=document.createElement('canvas');o.width=W*dpr;o.height=H*dpr;const g=o.getContext('2d');
   if(V.videoWidth){const s=Math.max(o.width/V.videoWidth,o.height/V.videoHeight),w=V.videoWidth*s,h=V.videoHeight*s;g.drawImage(V,(o.width-w)/2,(o.height-h)/2,w,h)}else{g.fillStyle='#000';g.fillRect(0,0,o.width,o.height)}
